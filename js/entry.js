@@ -192,7 +192,7 @@ export function createTunnel(game, key) {
 
 // ---------- the whole ritual ----------
 export async function enterDream(game, village, key, { short = false, prep = null } = {}) {
-  let doomed = false;
+  let doomed = false; const tutDream = !game.flags.breathTut; // no surprise nightmare on your very first dream
   const ui = game.ui, P = game.player, cam = game.camera, A = game.audio;
   const C = village.chairs[key];
   ui.prompt(''); ui.objective('');
@@ -218,19 +218,37 @@ export async function enterDream(game, village, key, { short = false, prep = nul
     const r = ring(); const guide = r.querySelector('.r-guide'), you = r.querySelector('.r-you'), dots = r.querySelector('.r-dots'), hint = r.querySelector('.r-hint');
     guide.style.borderColor = '#ffffffbb'; guide.style.boxShadow = '0 0 18px #ffffff55'; you.style.borderColor = '#ffc46b'; you.style.boxShadow = '0 0 34px #ffc46b88, 0 0 30px #ffc46b66 inset';
     r.style.opacity = 1; hint.textContent = `You can hear ${THEMES[key].name} breathing through the glass. Hold E as the ring grows. Let go as it shrinks.`;
-    let matched = 0, cyc = 0, inSc = 0.45; const IN = 3.6, OUT = 3.6;
+    // the very first time you ever breathe with someone, it's a gentle tutorial: slower, forgiving, coached, can't fail
+    const tut = !game.flags.breathTut;
+    hint.style.bottom = tut ? '3%' : '13%'; hint.style.fontSize = tut ? '21px' : '23px';
+    let matched = 0, cyc = 0, inSc = 0.45; const IN = tut ? 5 : 3.6, OUT = tut ? 5 : 3.6, rate = tut ? 0.3 : 0.2;
     A.bed(null);
+    const coach = (want, h) => {
+      if (!tut) return;
+      hint.innerHTML = `<b style="font:800 26px Nunito,sans-serif;letter-spacing:.08em;color:${h === want ? '#8dffa0' : '#fff'}">${want ? 'HOLD&nbsp;E' : 'LET&nbsp;GO'}</b><br>${want ? 'The white ring is growing. Breathe in.' : 'The white ring is shrinking. Breathe out.'}${h === want ? ' <span style="color:#8dffa0">✓ Perfect</span>' : ''}`;
+      guide.style.borderColor = h === want ? '#8dffa0cc' : '#ffffffbb';
+    };
+    if (tut) {
+      hint.innerHTML = `<b style="font:800 22px Nunito,sans-serif;color:#ffc46b">Breathing lesson</b><br>The <b>white ring</b> is ${THEMES[key].name}'s breath. The <b style="color:#ffc46b">gold ring</b> is yours.<br>Hold <b>E</b> to make yours grow. Let go to make it shrink. Keep them together.<br><br><b>Press E when you're ready.</b>`;
+      dots.textContent = '○○○';
+      while (!window.__autobreathe && game.input.held('KeyE')) await wait(50);
+      while (!(window.__autobreathe || game.input.held('KeyE'))) await wait(50);
+      while (!window.__autobreathe && game.input.held('KeyE')) await wait(50);
+    }
     while (matched < 3) {
       let score = 0, n = 0;
       A.sfx('breathIn', 0.9);
-      await game.anim(IN, (k, dt) => { const g = 0.45 + 0.55 * smooth(k); guide.style.transform = `scale(${g})`; const h = window.__autobreathe ? true : game.input.held('KeyE'); inSc = clamp(inSc + (h ? 1 : -1) * dt * 0.2, 0.45, 1); you.style.transform = `scale(${inSc})`; score += h ? 1 : 0; n++; });
+      await game.anim(IN, (k, dt) => { const g = 0.45 + 0.55 * smooth(k); guide.style.transform = `scale(${g})`; const h = window.__autobreathe ? true : game.input.held('KeyE'); inSc = clamp(inSc + (h ? 1 : -1) * dt * rate, 0.45, 1); you.style.transform = `scale(${inSc})`; score += h ? 1 : 0; n++; coach(true, h); });
       A.sfx('breathOut', 0.9);
-      await game.anim(OUT, (k, dt) => { const g = 1 - 0.55 * smooth(k); guide.style.transform = `scale(${g})`; const h = window.__autobreathe ? false : game.input.held('KeyE'); inSc = clamp(inSc + (h ? 1 : -1) * dt * 0.2, 0.45, 1); you.style.transform = `scale(${inSc})`; score += h ? 0 : 1; n++; });
+      await game.anim(OUT, (k, dt) => { const g = 1 - 0.55 * smooth(k); guide.style.transform = `scale(${g})`; const h = window.__autobreathe ? false : game.input.held('KeyE'); inSc = clamp(inSc + (h ? 1 : -1) * dt * rate, 0.45, 1); you.style.transform = `scale(${inSc})`; score += h ? 0 : 1; n++; coach(false, h); });
       cyc++;
-      if (score / n > 0.62) {
+      if (score / n > (tut ? 0.45 : 0.62)) {
         matched++; A.sfx('chime', 0.6);
         game.setFx({ desat: matched * 0.3, vig: 0.35 + matched * 0.25, warp: matched * 0.15 });
         hint.textContent = ['Again. Slower.', 'Your heartbeat slows to match theirs.', ''][matched - 1];
+        if (tut) { hint.innerHTML = ['<span style="color:#8dffa0">Nice! That\'s one.</span> Two more just like it.', '<span style="color:#8dffa0">Two!</span> One more. You\'ve got this.', ''][matched - 1]; await wait(900); }
+      } else if (tut) {
+        hint.innerHTML = 'Close! Hold <b>E</b> while the white ring grows, let go while it shrinks. Try again.'; await wait(1400);
       } else if (key !== 'wren') {
         // you lost the rhythm: your breath catches, and something else gets in first
         doomed = true; A.sfx('sting', 0.8); A.sfx('gasp', 0.8);
@@ -243,6 +261,7 @@ export async function enterDream(game, village, key, { short = false, prep = nul
       dots.textContent = '●'.repeat(matched) + '○'.repeat(3 - matched);
     }
     r.style.opacity = 0;
+    if (tut && matched >= 3) { game.flags.breathTut = true; hint.textContent = ''; }
     // --- leave the body --- (you only turn round to see yourself the first time, in Marta's bakery)
     const lookBack = key === 'marta' && !game.flags.sawSelf;
     game.flags.sawSelf = true;
@@ -295,7 +314,7 @@ export async function enterDream(game, village, key, { short = false, prep = nul
   playStatic(900); A.sfx('rumble', 0.5);
   A.sfx('fall', 1);
   // one time in twenty, something else is waiting in the static first
-  if (!short && key !== 'wren' && (doomed || window.__forceNightmare || Math.random() < 1 / 20)) { await nightmare(game); return 'nightmare'; }
+  if (!short && key !== 'wren' && !(tutDream && !window.__forceNightmare) && (doomed || window.__forceNightmare || Math.random() < 1 / 20)) { await nightmare(game); return 'nightmare'; }
 }
 
 // a nightmare that ambushes you on the way into a dream; when it ends, you fall on into the dream you were heading for
