@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sleepwalker — Nightmare Lab</title>
+<meta name="claude:search" content="Sleepwalker is a first-person 3D story game played in the browser with keyboard and mouse. By day you explore a cozy lakeside village and talk to its people; by night you step into their dreams, surreal worlds shaped by their fears, to recover the dreams you lost. Atmospheric, low-poly, with platforming, chases and a mystery, in the vein of narrative exploration games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Nunito:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  #pause .box{max-height:94vh;overflow:auto}
+  #pause select{width:100%;padding:7px;border-radius:8px;background:#1e1b33;color:#efe9ff;border:1px solid #4a4470;font:14px Nunito;margin-bottom:6px}
+:root{--ink:#f4ead8;--dim:#b9b0c9;--amber:#ffc46b;--night:#0b0d1c}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden;user-select:none}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
+.ov{position:fixed;inset:0;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#title{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 60%,#1d1f45 0%,#0b0d1c 55%,#000 100%);pointer-events:auto;z-index:30;transition:opacity 1.2s}
+#title .box{text-align:center;padding:24px;max-width:640px}
+#title h1{font:600 clamp(52px,10vw,104px)/1 'Cormorant Garamond',serif;letter-spacing:.04em;color:#f6efe2;text-shadow:0 0 40px #6c7cff66}
+#title p.sub{font:italic 500 22px/1.4 'Cormorant Garamond',serif;color:var(--dim);margin:14px 0 34px}
+#title button{font:700 17px Nunito;color:#101225;background:var(--amber);border:0;border-radius:999px;padding:14px 34px;margin:6px;cursor:pointer;box-shadow:0 0 30px #ffc46b55}
+#title button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px #ffffff55}
+#title button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#title .keys{margin-top:30px;color:#8d88a8;font-size:14px;line-height:1.9}
+#title .keys b{color:#d8d2ea;font-weight:700;border:1px solid #ffffff33;border-radius:6px;padding:1px 7px;margin:0 2px}
+#loading{margin-top:18px;color:#8d88a8;font-size:14px;min-height:20px}
+#moon{width:90px;height:90px;border-radius:50%;margin:0 auto 26px;background:radial-gradient(circle at 35% 35%,#fffbe9,#e9dfc2 60%,#bdb197);box-shadow:0 0 80px #fff3c955;position:relative}
+#moon::after{content:'';position:absolute;inset:-4px -4px -4px 22px;border-radius:50%;background:#0f1130;opacity:.92}
+</style>
+<div id="title" class="ov">
+  <div class="box">
+    <div id="moon"></div>
+    <h1>Sleepwalker</h1>
+    <p class="sub">You haven't dreamed in four hundred nights.<br>Someone has your dreams. Go and get them back.</p>
+    <div id="btns">
+      <button id="bStart">Begin</button>
+      <button id="bCont" class="ghost" hidden>Continue</button>
+    </div>
+    <div id="loading">Loading the village…</div>
+    <div class="keys"><b>W A S D</b> move · <b>Mouse</b> look · <b>Shift</b> run · <b>Space</b> jump · <b>E</b> interact · <b>Esc</b> pause<br>Best with headphones, on a laptop or desktop.</div>
+  </div>
+</div>
+
+<style>
+#hud{z-index:10}
+#cross{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;opacity:.55;box-shadow:0 0 6px #000}
+#prompt{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);background:#0b0d1ccc;border:1px solid #ffffff22;padding:7px 16px;border-radius:999px;font-weight:700;font-size:15px;white-space:nowrap;opacity:0;transition:opacity .2s}
+#prompt kbd{font:inherit;color:#101225;background:var(--amber);border-radius:5px;padding:0 7px;margin-right:8px}
+#prompt.locked kbd{background:#7a7590}
+#obj{position:absolute;left:22px;top:18px;max-width:min(420px,70vw);font:italic 500 21px/1.3 'Cormorant Garamond',serif;color:#efe6d4;text-shadow:0 1px 8px #000;opacity:0;transition:opacity .8s}
+#obj small{display:block;font:700 11px Nunito;letter-spacing:.08em;color:var(--amber);opacity:.85;font-style:normal;margin-bottom:2px}
+#luc{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);width:min(260px,50vw);opacity:0;transition:opacity .6s}
+#luc .lab{text-align:center;font:italic 500 15px 'Cormorant Garamond',serif;color:#cfc6ea;margin-bottom:5px;text-shadow:0 1px 6px #000}
+#luc .bar{height:5px;border-radius:9px;background:#ffffff22;overflow:hidden}
+#luc .fill{height:100%;width:100%;background:linear-gradient(90deg,#8fa2ff,#e4d7ff);border-radius:9px;transition:width .2s}
+#luc.low .fill{background:linear-gradient(90deg,#ff6a6a,#ffb3a0)}
+#whisper{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);width:min(760px,90vw);text-align:center;font:italic 500 24px/1.35 'Cormorant Garamond',serif;color:#fff6e6;text-shadow:0 2px 14px #000,0 0 3px #000;opacity:0;transition:opacity .7s}
+#whisper .who{display:block;font:700 12px Nunito;font-style:normal;letter-spacing:.08em;color:var(--amber);margin-bottom:3px}
+#inv{position:absolute;right:22px;top:18px;display:flex;gap:8px}
+#inv span{background:#0b0d1caa;border:1px solid #ffffff22;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700;color:#ffd99a}
+</style>
+<div id="hud" class="ov" hidden>
+  <div id="cross"></div>
+  <div id="prompt"></div>
+  <div id="obj"></div>
+  <div id="inv"></div>
+  <div id="luc"><div class="lab">Lucidity</div><div class="bar"><div class="fill"></div></div></div>
+  <div id="whisper"></div>
+</div>
+
+<style>
+#dlg{z-index:20;display:flex;align-items:flex-end;justify-content:center;padding:0 16px 34px;opacity:0;transition:opacity .25s}
+#dlg.on{opacity:1}
+#dlg .panel{width:min(780px,100%);background:linear-gradient(180deg,#14162ee8,#0b0c1af2);border:1px solid #ffffff26;border-radius:18px;padding:18px 24px 16px;box-shadow:0 20px 60px #000a}
+#dlg .name{font:700 13px Nunito;letter-spacing:.1em;color:var(--amber);margin-bottom:4px}
+#dlg .txt{font:500 23px/1.4 'Cormorant Garamond',serif;color:#f7efe0;min-height:64px}
+#dlg .txt i{color:#c9bfe6}
+#dlg .ch{margin-top:10px;display:grid;gap:6px}
+#dlg .ch div{font:700 15px Nunito;padding:8px 14px;border-radius:10px;background:#ffffff0d;border:1px solid #ffffff1a;color:#e9e1f6}
+#dlg .ch div.sel{background:#ffc46b22;border-color:#ffc46b99;color:#fff}
+#dlg .ch div b{color:var(--amber);margin-right:8px}
+#dlg .hint{text-align:right;font-size:12px;color:#8d88a8;margin-top:6px}
+</style>
+<div id="dlg" class="ov"><div class="panel"><div class="name"></div><div class="txt"></div><div class="ch"></div><div class="hint"></div></div></div>
+
+<style>
+#card{z-index:25;background:#000;display:grid;place-items:center;opacity:0;transition:opacity 1.1s;padding:24px}
+#card.on{opacity:1;pointer-events:auto}
+#card .lines{max-width:720px;text-align:center}
+#card .l{font:500 clamp(22px,3.2vw,32px)/1.45 'Cormorant Garamond',serif;color:#f1e8d6;opacity:0;transform:translateY(6px);transition:opacity 1.4s,transform 1.4s;margin:10px 0}
+#card .l.big{font-size:clamp(40px,7vw,72px);font-weight:600;line-height:1.05;margin:6px 0 18px}
+#card .l.small{font:700 13px Nunito;letter-spacing:.14em;color:var(--amber)}
+#card .l.dim{color:#9a93b4;font-style:italic}
+#card .l.on{opacity:1;transform:none}
+#card .go{position:fixed;bottom:28px;left:0;right:0;text-align:center;font-size:13px;color:#77708f;opacity:0;transition:opacity .8s}
+#card .go.on{opacity:1}
+#fade{z-index:24;background:#000;opacity:0;transition:opacity .9s}
+#flash{z-index:23;background:#fff;opacity:0;transition:opacity .5s}
+</style>
+<div id="card" class="ov"><div class="lines"></div><div class="go">Click or press E to continue</div></div>
+<div id="fade" class="ov"></div>
+<div id="flash" class="ov"></div>
+
+<style>
+#pause{z-index:28;display:none;place-items:center;background:#05060fcc;pointer-events:auto;backdrop-filter:blur(4px)}
+#pause.on{display:grid}
+#pause .box{background:#14162e;border:1px solid #ffffff22;border-radius:20px;padding:28px 30px;width:min(400px,92vw)}
+#pause h2{font:600 40px/1 'Cormorant Garamond',serif;margin-bottom:18px}
+#pause label{display:block;font-weight:700;font-size:14px;color:#cfc7e4;margin:14px 0 6px}
+#pause input[type=range]{width:100%;accent-color:#ffc46b;height:28px}
+#pause button{font:700 16px Nunito;border:0;border-radius:999px;padding:12px 26px;margin-top:22px;cursor:pointer;background:var(--amber);color:#101225;width:100%}
+#pause button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px #ffffff44;margin-top:10px}
+#pause .row{display:flex;align-items:center;gap:10px;margin-top:14px;font-weight:700;font-size:14px;color:#cfc7e4}
+#pause .row input{width:20px;height:20px;accent-color:#ffc46b}
+</style>
+<div id="pause" class="ov">
+  <div class="box">
+    <h2>Paused</h2>
+    <label for="qual">Graphics</label><select id="qual"><option value="0">Low &mdash; smoothest (laptops, Chromebooks)</option><option value="1">Medium</option><option value="2">High &mdash; sharpest (good desktops)</option></select>
+    <label for="sens">Mouse sensitivity</label><input id="sens" type="range" min="0.3" max="2.5" step="0.05" value="1">
+    <label for="fovr">Field of view</label><input id="fovr" type="range" min="-10" max="20" step="1" value="0">
+    <label for="vol">Volume</label><input id="vol" type="range" min="0" max="1" step="0.05" value="0.8">
+    <div class="row"><input id="invy" type="checkbox"><label for="invy" style="margin:0">Invert mouse Y</label></div>
+    <div class="row"><input id="bobc" type="checkbox" checked><label for="bobc" style="margin:0">Head bob while walking</label></div>
+    <div style="font:13px Nunito;color:#a9a3c3;margin:10px 0 4px">J &mdash; journal &nbsp;&middot;&nbsp; H &mdash; hint &nbsp;&middot;&nbsp; Shift &mdash; run &nbsp;&middot;&nbsp; P / Esc &mdash; pause</div>
+    <button id="bResume">Resume</button>
+    <button id="bQuit" class="ghost">Back to title</button>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script>window.SW_LAB = true;</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
