@@ -31,9 +31,9 @@ const whiteOut = (() => { const d = document.createElement('div'); d.style.cssTe
 const staticOut = (() => { const c = document.createElement('canvas'); c.dataset.fx = '1'; c.width = 320; c.height = 180; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:31;pointer-events:none;opacity:0;image-rendering:pixelated'; document.body.append(c); return c; })();
 function playStatic(ms) {
   const g = staticOut.getContext('2d'), img = g.createImageData(320, 180), d = img.data; let on = true;
-  const draw = () => { if (!on) return; for (let y = 0; y < 180; y++) { const band = 0.8 + 0.2 * Math.sin(y * 0.9 + performance.now() * 0.03); for (let x = 0; x < 320; x++) { const v = Math.random() * 255 * band, i = (y * 320 + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } } g.putImageData(img, 0, 0); requestAnimationFrame(draw); };
-  staticOut.style.transition = 'none'; staticOut.style.opacity = 1; draw();
-  setTimeout(() => { staticOut.style.transition = `opacity ${ms}ms ease-in`; staticOut.style.opacity = 0; setTimeout(() => { on = false; }, ms + 50); }, 450);
+  const draw = () => { if (!on) return; for (let y = 0; y < 180; y++) { const band = 0.8 + 0.2 * Math.sin(y * 0.9 + performance.now() * 0.03); for (let x = 0; x < 320; x++) { const v = 70 + Math.random() * 100 * band, i = (y * 320 + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } } g.putImageData(img, 0, 0); requestAnimationFrame(draw); };
+  staticOut.style.transition = 'opacity 250ms ease-out'; staticOut.style.opacity = 1; draw();
+  setTimeout(() => { staticOut.style.transition = `opacity ${ms}ms ease-in`; staticOut.style.opacity = 0; setTimeout(() => { on = false; }, ms + 50); }, 550);
 }
 // ---------- fractal tunnel level ----------
 export function createTunnel(game, key) {
@@ -110,7 +110,7 @@ export function createTunnel(game, key) {
         float n = fract(sin(dot(fc + floor(time * 30.) * vec2(17.3, 41.7), vec2(12.9898, 78.233))) * 43758.5453);
         float scan = 0.82 + 0.18 * sin(gl_FragCoord.y * 1.6 + time * 40.);
         float roll2 = smoothstep(0.0, 0.08, fract(vUv.y * 0.7 - time * 0.9)) * 0.25 + 0.75;
-        vec3 stat = vec3(n) * scan * roll2;
+        vec3 stat = vec3(0.28 + 0.4 * n) * scan * roll2;
         col = mix(col, stat, fade);
         gl_FragColor = vec4(col, 1.);
       }`
@@ -284,7 +284,6 @@ export async function enterDream(game, village, key, { short = false, prep = nul
     village.scene.remove(body);
   }
   // --- fractal dive ---
-  if (+whiteOut.style.opacity < 0.5) ui.flash('#fff', 700);
   const tun = createTunnel(game, key);
   game.setLevel(tun);
   requestAnimationFrame(() => requestAnimationFrame(() => { whiteOut.style.transition = 'opacity 1.1s ease-out'; whiteOut.style.opacity = 0; }));
@@ -312,7 +311,7 @@ async function nightmare(game) {
   tag.style.cssText = "position:fixed;inset:0;display:grid;place-items:center;z-index:40;pointer-events:none;background:#000;font:700 clamp(64px,13vw,170px)/1 'Cormorant Garamond',serif;letter-spacing:.06em;color:#e0141a;text-shadow:0 0 30px #ff0000aa,0 0 80px #a0000088;opacity:0;transition:opacity .25s";
   document.body.append(tag);
   await wait(120); tag.style.opacity = 1; game.audio.sfx('sting', 1); game.audio.sfx('rumble', 1);
-  const t0 = performance.now(); const jit = setInterval(() => { const k = (performance.now() - t0) / 1000; tag.style.transform = `translate(${(Math.random() - 0.5) * 14}px,${(Math.random() - 0.5) * 10}px) scale(${1 + k * 0.05})`; tag.style.color = Math.random() < 0.15 ? '#ffffff' : '#e0141a'; }, 50);
+  const t0 = performance.now(); const jit = setInterval(() => { const k = (performance.now() - t0) / 1000; tag.style.transform = `translate(${(Math.random() - 0.5) * 14}px,${(Math.random() - 0.5) * 10}px) scale(${1 + k * 0.05})`;  }, 50);
   await wait(2200);
   game.setFx({ desat: 0, vig: 0.35, warp: 0, aberr: 0, dark: 0, tintAmt: 0 }, true);
   game.setLevel(L);

@@ -57,7 +57,17 @@ export class UI {
     w.style.opacity = 1; this.whT = dur;
   }
   fade(on, ms = 900) { const f = this.el.fade; f.style.transition = `opacity ${ms}ms`; f.style.opacity = on ? 1 : 0; return wait(ms); }
-  flash(color = '#fff', ms = 500) { const f = this.el.flash; f.style.background = color; f.style.transition = 'none'; f.style.opacity = 1; requestAnimationFrame(() => requestAnimationFrame(() => { f.style.transition = `opacity ${ms}ms`; f.style.opacity = 0; })); }
+  // Photosensitivity-safe: never snaps to full brightness. Light or red colours are capped low and eased in,
+  // dark dips can go deeper (they only dim the screen). One flash at a time.
+  flash(color = '#fff', ms = 500) {
+    const f = this.el.flash, h = color.replace('#', ''), x = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
+    const r = parseInt(x.slice(0, 2), 16) / 255, g = parseInt(x.slice(2, 4), 16) / 255, b = parseInt(x.slice(4, 6), 16) / 255;
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b, red = r > 0.45 && r > g * 2;
+    const peak = lum > 0.4 ? 0.3 : red ? 0.35 : 0.75;
+    clearTimeout(this._flT); f.style.background = lum > 0.4 ? '#ffe6b8' : color;
+    f.style.transition = 'opacity 180ms ease-out'; f.style.opacity = peak;
+    this._flT = setTimeout(() => { f.style.transition = `opacity ${Math.max(ms, 400)}ms ease-in`; f.style.opacity = 0; }, 180);
+  }
 
   // dialogue: lines = [{who, t, choices:[{t, v}]}]  -> resolves with list of choice values
   talk(lines) {
