@@ -9,7 +9,7 @@ const CRUST = 0xb8692b, CRUST2 = 0x9a5221, CRUMB = 0xf1d39c, CRUMB2 = 0xe8c27e, 
 export function createBread(game) {
   const scene = new THREE.Scene();
   const R = rng(21);
-  const level = { scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.75, radius: 0.8, threshold: 0.8 }, fov: 74, killY: -50 };
+  const level = { lookId: 'bread', scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.75, radius: 0.8, threshold: 0.8 }, fov: 74, killY: -50 };
   const K = dreamKit(game, level);
 
   // ---------- atmosphere ----------

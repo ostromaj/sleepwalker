@@ -385,6 +385,7 @@ export function createVillage(game) {
     const wu = water.userData.u; wu.deep.value.set(o.wDeep); wu.shallow.value.set(o.wShallow); wu.skyc.value.set(o.wSky); wu.sunDir.value.copy(o.sun); wu.sunColor.value.set(o.wSun || o.sunColor); wu.wave.value = o.wave || 1;
     moon.visible = !!o.moon; if (o.moon) moon.position.copy(o.sun).normalize().multiplyScalar(700);
     game.renderer.toneMappingExposure = o.exposure || 1;
+    level.lookId = 'village_' + o.id; if (game.level === level) game.applyLook();
   };
   const LOOKS = {
     day: { top: 0x4f86c6, horizon: 0xf3d9b1, fog: 0xd6dce4, fogD: 0.0048, sun: new V3(0.6, 0.45, 0.35), sunColor: 0xfff0c8, hemiSky: 0xcfe3ff, hemiGround: 0x6b5a45, hemiI: 1.0, light: 0xffeccc, lightI: 2.6, wDeep: 0x123d52, wShallow: 0x3f8a96, wSky: 0x8fb4d6, exposure: 1.0 },
@@ -398,7 +399,8 @@ export function createVillage(game) {
   level.setPhase = (ph) => {
     level.phase = ph;
     const night = ph.startsWith('night'), storm = ph === 'storm';
-    setLook(LOOKS[storm ? 'storm' : night ? 'night' : ph === 'dusk' ? 'dusk' : (ph === 'day2' || /day[3-9]/.test(ph)) ? 'day2' : 'day']);
+    const lk = storm ? 'storm' : night ? 'night' : ph === 'dusk' ? 'dusk' : (ph === 'day2' || /day[3-9]/.test(ph)) ? 'day2' : 'day';
+    setLook({ ...LOOKS[lk], id: lk });
     fireflies.visible = night; motes.visible = !night && !storm; rain.visible = storm;
     const winOn = night || ph === 'dusk';
     Object.entries(houses).forEach(([k, h]) => { if (h.userData.winMat) h.userData.winMat.emissiveIntensity = winOn && k !== 'home' ? (night ? 2.2 : 1.0) : 0; });

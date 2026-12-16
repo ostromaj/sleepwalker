@@ -279,17 +279,19 @@ export function mergeStatic(root, scene) {
   root.traverse(o => {
     if (!o.isMesh) return;
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    const keep = o.material.vertexColors ? ['position', 'normal', 'uv', 'color'] : ['position', 'normal', 'uv'];
+    for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k);
+    if (o.material.vertexColors && !g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     g.applyMatrix4(o.matrixWorld);
     const key = o.material.uuid;
-    if (!groups.has(key)) groups.set(key, { m: o.material, gs: [] });
-    groups.get(key).gs.push(g);
+    if (!groups.has(key)) groups.set(key, { m: o.material, gs: [], recv: true });
+    groups.get(key).gs.push(g); if (!o.receiveShadow) groups.get(key).recv = false;
   });
   const out = new THREE.Group();
-  for (const { m, gs } of groups.values()) {
+  for (const { m, gs, recv } of groups.values()) {
     const merged = mergeGeometries(gs, false); if (!merged) continue;
-    const me = new THREE.Mesh(merged, m); me.castShadow = true; me.receiveShadow = true; out.add(me);
+    const me = new THREE.Mesh(merged, m); me.castShadow = true; me.receiveShadow = recv; out.add(me);
   }
   root.parent && root.parent.remove(root);
   scene.add(out);

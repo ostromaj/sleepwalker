@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mat, glow, mesh, rng, shadowAll, addDetail } from './util.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeHuman, makeSculptHead } from './humans.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const G = {
   box: (w, h, d, r) => { const m = Math.min(w, h, d); const rad = r !== undefined ? r : Math.min(0.09, m * 0.22); return rad < 0.004 || Math.max(w, h, d) > 30 ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 2, rad); },
@@ -353,20 +354,72 @@ export function makeLampPost(lit = false) {
   return g;
 }
 
+// ---- trees: one merged mesh each, with drooping, ragged branch tiers and leafy crowns shaded darker inside ----
+const treeGeo = new Map();
+function colorize(geo, fn) {
+  const p = geo.attributes.position, c = new Float32Array(p.count * 3), col = new THREE.Color();
+  for (let i = 0; i < p.count; i++) { fn(col, p.getX(i), p.getY(i), p.getZ(i)); c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); return geo;
+}
+const nz = (x, y, z) => Math.sin(x * 1.7 + y * 2.3) * Math.cos(z * 1.9 - x * 0.7) * 0.5 + Math.sin(x * 4.1 + z * 3.7 + y) * 0.25;
+function pineGeo(v) {
+  const key = 'pine' + v; if (treeGeo.has(key)) return treeGeo.get(key);
+  const r = rng(100 + v), parts = [], h = 1;
+  const base = [0x3a6a42, 0x41744a, 0x35603c][v % 3];
+  const trunk = new THREE.CylinderGeometry(0.018, 0.04, h * 0.62, 7, 3); trunk.translate(0, h * 0.31, 0);
+  colorize(trunk, (c, x, y) => c.set(0x4e3828).multiplyScalar(0.8 + 0.2 * Math.sin(y * 40 + x * 30)));
+  parts.push(trunk);
+  const tiers = 8 + (v % 3);
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1), rad = (0.27 - t * 0.21) * (0.9 + r() * 0.2), ht = 0.2 - t * 0.06, y0 = 0.16 + t * 0.72;
+    const cn = new THREE.ConeGeometry(rad, ht, 22, 3, true); cn.translate(0, y0 + ht / 2, 0);
+    const p = cn.attributes.position, ph = r() * 10, lobes = 7 + Math.floor(r() * 4);
+    for (let j = 0; j < p.count; j++) {
+      const x = p.getX(j), y = p.getY(j), z = p.getZ(j), a = Math.atan2(z, x);
+      const rr = Math.hypot(x, z) / Math.max(rad, 1e-4);
+      const jag = 1 + 0.22 * Math.sin(a * lobes + ph) * rr + 0.12 * nz(x * 20, y * 20, z * 20) * rr;
+      const droop = -0.05 * rr * rr * (1 + 0.5 * Math.sin(a * 3 + ph));
+      p.setXYZ(j, x * jag, y + droop, z * jag);
+    }
+    cn.computeVertexNormals();
+    { const nn = cn.attributes.normal; for (let j = 0; j < nn.count; j++) if (Math.hypot(nn.getX(j), nn.getY(j), nn.getZ(j)) < 0.5) nn.setXYZ(j, 0, 1, 0); } // the tip has no normal of its own
+    colorize(cn, (c, x, y, z) => { const rr = Math.hypot(x, z) / rad; c.set(base).multiplyScalar(0.75 + 0.5 * rr + 0.12 * nz(x * 30, y * 30, z * 30)).lerp(new THREE.Color(0x5a7a3a), 0.12 * rr * (1 - t)); });
+    parts.push(cn);
+  }
+  const g = mergeGeometries(parts.map(q => q.index ? q.toNonIndexed() : q)); treeGeo.set(key, g); return g;
+}
+function crownGeo(v) {
+  const key = 'crown' + v; if (treeGeo.has(key)) return treeGeo.get(key);
+  const r = rng(200 + v), parts = [];
+  const trunk = new THREE.CylinderGeometry(0.03, 0.055, 0.66, 7, 3); trunk.translate(0, 0.33, 0);
+  colorize(trunk, (c, x, y) => c.set(0x5a4030).multiplyScalar(0.8 + 0.2 * Math.sin(y * 40 + x * 30)));
+  parts.push(trunk);
+  for (let i = 0; i < 3; i++) { const a = r() * 6.28, br = new THREE.CylinderGeometry(0.012, 0.025, 0.32, 5); br.translate(0, 0.16, 0); br.rotateZ(0.7 + r() * 0.3); br.rotateY(a); br.translate(0, 0.48, 0); colorize(br, c => c.set(0x5a4030)); parts.push(br); }
+  const n = 12 + Math.floor(r() * 6);
+  for (let i = 0; i < n; i++) {
+    const a = r() * 6.28, d = i < 3 ? r() * 0.08 : 0.12 + r() * 0.16, cy = 0.7 + (r() - 0.35) * 0.32 + (i < 3 ? 0.08 : 0);
+    const rad = 0.1 + r() * 0.09;
+    const b = new THREE.IcosahedronGeometry(rad, 2); const p = b.attributes.position, ph = r() * 10;
+    for (let j = 0; j < p.count; j++) { const x = p.getX(j), y = p.getY(j), z = p.getZ(j); const k = 1 + 0.22 * nz(x * 22 + ph, y * 22, z * 22) + 0.08 * Math.sin(x * 60 + z * 50 + ph); p.setXYZ(j, x * k, y * k * 0.85, z * k); }
+    b.translate(Math.cos(a) * d, cy, Math.sin(a) * d); b.computeVertexNormals(); colorize(b, c => c.set(0x6c9a4a)); parts.push(b);
+  }
+  const g = mergeGeometries(parts.map(q => q.index ? q.toNonIndexed() : q)); treeGeo.set(key, g); return g;
+}
 export function makePine(h = 6, seed = 1) {
   const r = rng(seed); const g = new THREE.Group();
-  g.add(mesh(G.cyl(0.12, 0.26, h * 0.5, 5), mat(0x5b4030, { detail: 'bark', dscale: 3 }), 0, h * 0.25, 0));
-  const c = [0x2f5d3a, 0x366b42, 0x2a5233][Math.floor(r() * 3)];
-  for (let i = 0; i < 5; i++) { const cn = mesh(G.cone(h * (0.32 - i * 0.055), h * 0.3, 9), mat(c, { detail: 'leaf', dscale: 2.4 }), (r() - 0.5) * 0.1, h * (0.28 + i * 0.14), (r() - 0.5) * 0.1); cn.rotation.y = r() * 3; cn.scale.set(1 + (r() - 0.5) * 0.15, 1, 1 + (r() - 0.5) * 0.15); g.add(cn); }
-  shadowAll(g); return g;
+  const m = mesh(pineGeo(seed % 6), mat(0xffffff, { detail: 'leaf', dscale: 2.4, vertexColors: true }));
+  m.scale.set(h * (0.9 + r() * 0.2), h, h * (0.9 + r() * 0.2)); g.add(m);
+  shadowAll(g); m.receiveShadow = false; // stacked tiers would shade each other black
+  return g;
 }
 export function makeRoundTree(h = 5, seed = 1, color) {
   const r = rng(seed); const g = new THREE.Group();
-  g.add(mesh(G.cyl(0.13, 0.28, h * 0.62, 5), mat(0x6a4a35, { detail: 'bark', dscale: 3 }), 0, h * 0.31, 0));
-  [-1, 1].forEach(sd => { const br = mesh(G.cyl(0.05, 0.1, h * 0.3, 4), mat(0x6a4a35, { detail: 'bark', dscale: 3 }), sd * 0.3, h * 0.55, 0); br.rotation.z = -sd * 0.6; g.add(br); });
-  const c = color || [0x6c9a4a, 0x7aa64f, 0x5f8a40, 0xc0883a][Math.floor(r() * 4)];
-  const n = 6 + Math.floor(r() * 3);
-  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + r(); const rad = i === 0 ? 0 : h * 0.18; const b = mesh(G.sph(h * (i === 0 ? 0.26 : 0.17) + r() * 0.3, 1), mat(c, { detail: 'leaf', dscale: 2 }), Math.cos(a) * rad, h * 0.68 + (r() - 0.3) * h * 0.18, Math.sin(a) * rad); b.scale.y = 0.85; g.add(b); }
+  const c = new THREE.Color(color || [0x5f8a40, 0x6c9a4a, 0x557d38, 0xb07a34][Math.floor(r() * 4)]);
+  const geo = crownGeo(seed % 6).clone();
+  const cy = 0.7, top = new THREE.Color(c).lerp(new THREE.Color(0xd8e090), 0.18), deep = new THREE.Color(c).multiplyScalar(0.42);
+  colorize(geo, (col, x, y, z) => { if (y < 0.5 && Math.hypot(x, z) < 0.06) { col.set(0x5a4030); return; } const up = Math.max(0, Math.min(1, (y - cy + 0.25) / 0.5)), out = Math.min(1, Math.hypot(x, z) / 0.3); col.copy(deep).lerp(c, 0.4 + 0.4 * out).lerp(top, up * up * 0.7); col.multiplyScalar(0.9 + 0.2 * nz(x * 25, y * 25, z * 25)); });
+  const m = mesh(geo, mat(0xffffff, { detail: 'leaf', dscale: 2, vertexColors: true }));
+  m.scale.setScalar(h); g.add(m);
   shadowAll(g); return g;
 }
 export function makeRock(s = 1, seed = 1, color = 0x8a8680) {

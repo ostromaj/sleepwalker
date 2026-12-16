@@ -75,7 +75,7 @@ export function makeGhost() {
 export function createMansion(game) {
   const scene = new THREE.Scene();
   const R = rng(1313);
-  const level = { scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.6, radius: 0.6, threshold: 0.75 }, fov: 72 };
+  const level = { lookId: 'mansion', scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.6, radius: 0.6, threshold: 0.75 }, fov: 72 };
   scene.background = new THREE.Color(0x05040a);
   scene.fog = new THREE.FogExp2(0x0a0812, 0.03);
   scene.environment = roomEnv(game.renderer); scene.environmentIntensity = 0.1;

@@ -7,7 +7,7 @@ import { dreamKit } from './dreamkit.js';
 export function createOvertime(game) {
   const scene = new THREE.Scene();
   const R = rng(51);
-  const level = { scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.7, radius: 0.7, threshold: 0.75 }, fov: 74 };
+  const level = { lookId: 'overtime', scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.7, radius: 0.7, threshold: 0.75 }, fov: 74 };
   const K = dreamKit(game, level);
   K.drain = 0.85;
 

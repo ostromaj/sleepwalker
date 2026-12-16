@@ -32,7 +32,7 @@ function faceGeo() {
 export function createNightmare(game) {
   const scene = new THREE.Scene();
   const R = rng(666);
-  const level = { scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 1.1, radius: 0.8, threshold: 0.6 }, fov: 78 };
+  const level = { lookId: 'nightmare', scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 1.1, radius: 0.8, threshold: 0.6 }, fov: 78 };
   scene.background = new THREE.Color(0x0a0204);
   scene.fog = new THREE.Fog(0x16040a, 25, 190);
   scene.add(new THREE.HemisphereLight(0x6a2030, 0x050002, 0.9));

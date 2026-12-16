@@ -7,7 +7,7 @@ import { dreamKit } from './dreamkit.js';
 export function createCouple(game) {
   const scene = new THREE.Scene();
   const R = rng(61);
-  const level = { scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.35, radius: 0.6, threshold: 0.92 }, fov: 74 };
+  const level = { lookId: 'couple', scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.35, radius: 0.6, threshold: 0.92 }, fov: 74 };
   const K = dreamKit(game, level);
   K.drain = 0.6;
 

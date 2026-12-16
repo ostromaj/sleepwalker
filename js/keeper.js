@@ -7,7 +7,7 @@ import { dreamKit } from './dreamkit.js';
 export function createKeeper(game) {
   const scene = new THREE.Scene();
   const R = rng(71);
-  const level = { scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.65, radius: 0.7, threshold: 0.88 }, fov: 74 };
+  const level = { lookId: 'keeper', scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.65, radius: 0.7, threshold: 0.88 }, fov: 74 };
   const K = dreamKit(game, level);
   K.drain = 0.6;
 

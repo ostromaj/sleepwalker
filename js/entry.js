@@ -160,7 +160,7 @@ export function createTunnel(game, key) {
   const dust = particles({ count: 400, area: [14, 14, 80], center: [0, -7, -40], color: T.prop === 'bread' || T.prop === 'clock' ? 0xfff2d0 : 0xcfe0ff, size: 0.08, seed: 12 });
   scene.add(dust);
   const level = {
-    scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.55, radius: 0.6, threshold: 0.82 }, fov: 80, resScale: 0.7,
+    lookId: 'tunnel', scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.55, radius: 0.6, threshold: 0.82 }, fov: 80, resScale: 0.7,
     progress: 0, speed: 1,
     update(dt, t) {
       u.time.value = t; u.res.value.set(innerWidth, innerHeight);

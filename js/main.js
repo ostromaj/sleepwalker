@@ -7,6 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { DepthRenderPass, addDepth, AtmosPass, FinishPass, LOOKS, skyEnvironment } from './look.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
@@ -15,9 +16,9 @@ import { damp, clamp } from './util.js';
 import { Story } from './story.js';
 
 const DreamShader = {
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, desat: { value: 0 }, vig: { value: 0.35 }, warp: { value: 0 }, grain: { value: 0.012 }, tint: { value: new THREE.Color(1, 1, 1) }, tintAmt: { value: 0 }, dark: { value: 0 }, aberr: { value: 0 }, crayon: { value: 0 }, res: { value: new THREE.Vector2(1280, 720) } },
+  uniforms: { tDiffuse: { value: null }, expo: { value: 1 }, time: { value: 0 }, desat: { value: 0 }, vig: { value: 0.35 }, warp: { value: 0 }, grain: { value: 0.012 }, tint: { value: new THREE.Color(1, 1, 1) }, tintAmt: { value: 0 }, dark: { value: 0 }, aberr: { value: 0 }, crayon: { value: 0 }, res: { value: new THREE.Vector2(1280, 720) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, desat, vig, warp, grain, tintAmt, dark, aberr, crayon; uniform vec2 res; uniform vec3 tint; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float expo, time, desat, vig, warp, grain, tintAmt, dark, aberr, crayon; uniform vec2 res; uniform vec3 tint; varying vec2 vUv;
     float lum(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))+time*7.)*43758.5453); }
     void main(){
@@ -27,6 +28,7 @@ const DreamShader = {
       vec3 col;
       float ab = aberr*0.006 + warp*0.004;
       col.r = texture2D(tDiffuse, uv + c*ab).r; col.g = texture2D(tDiffuse, uv).g; col.b = texture2D(tDiffuse, uv - c*ab).b;
+      col *= expo;
       if (crayon > 0.0) {
         vec2 px = 1.5 / res;
         float n = rnd(floor(uv * res / 3.0));
@@ -67,10 +69,13 @@ class Game {
     r.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 2000);
     this.composer = new EffectComposer(r);
-    this.renderPass = new RenderPass(new THREE.Scene(), this.camera);
+    addDepth(this.composer);
+    this.renderPass = new DepthRenderPass(new THREE.Scene(), this.camera);
+    this.atmos = new AtmosPass(this.renderPass, this.camera);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.6, 0.6, 0.85);
     this.dream = new ShaderPass(DreamShader);
-    this.composer.addPass(this.renderPass); this.composer.addPass(this.bloom); this.composer.addPass(this.dream); this.composer.addPass(new OutputPass());
+    this.finish = new FinishPass();
+    this.composer.addPass(this.renderPass); this.composer.addPass(this.atmos); this.composer.addPass(this.bloom); this.composer.addPass(this.dream); this.composer.addPass(new OutputPass()); this.composer.addPass(this.finish);
     this.fx = { desat: 0, vig: 0.22, warp: 0, tintAmt: 0, dark: 0, aberr: 0, crayon: 0 }; this.fxT = { ...this.fx };
     this.input = new Input(canvas);
     this.audio = new Audio();
@@ -107,7 +112,7 @@ class Game {
     else if (fps > 57 && old < 1) this.dynScale = Math.min(1, old + 0.05);
     if (this.dynScale !== old) this.applyPR();
     // still struggling at the lowest resolution: switch bloom and shadows off
-    if (fps < 30 && this.dynScale <= 0.55 && this.quality > 0 && !this._autoLow) { this._autoLow = true; this.bloom.enabled = false; this.renderer.shadowMap.enabled = false; this.level && this.level.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); this.ui.toast && this.ui.toast('Lowered graphics to keep things smooth'); }
+    if (fps < 30 && this.dynScale <= 0.55 && this.quality > 0 && !this._autoLow) { this._autoLow = true; this.bloom.enabled = false; this.renderer.shadowMap.enabled = false; this.atmos.enabled = false; this.level && this.level.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); this.ui.toast && this.ui.toast('Lowered graphics to keep things smooth'); }
   }
   resize() {
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
@@ -122,6 +127,7 @@ class Game {
     this.applyPR();
     this.renderer.shadowMap.enabled = q > 0;
     this.bloom.enabled = q > 0;
+    this.applyLook();
     this.resize();
     this.applyQuality(this.level && this.level.scene);
     this.level && this.level.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
@@ -175,6 +181,7 @@ class Game {
     document.querySelector('#pause').classList.toggle('on', on);
     if (on) { this.input.unlock(); if (this.audio.ctx) this.audio.ctx.suspend(); }
     else if (this.audio.ctx) this.audio.ctx.resume();
+    this.input.showTouch && this.input.showTouch(!on);
   }
   setLevel(level) {
     if (this.level && this.level.exit) this.level.exit();
@@ -185,7 +192,43 @@ class Game {
     this.bloom.strength = b.strength; this.bloom.radius = b.radius; this.bloom.threshold = b.threshold;
     this.camera.fov = (level.fov || 72) + (this.fovAdd || 0); this.camera.far = level.far || 2000; this.camera.updateProjectionMatrix();
     this.applyQuality(level.scene); this.applyPR();
+    this.applyLook();
     try { this.renderer.compile(level.scene, this.camera); } catch (e) {}
+  }
+  // the look of the current scene: colour grade, haze, light shafts, glow and sky light
+  applyLook() {
+    const L = this.level; if (!L) return;
+    const look = LOOKS[L.lookId] || LOOKS.default; this.look = look;
+    const q = this.quality ?? 1;
+    const g = look.grade, f = this.finish.u;
+    f.contrast.value = g.contrast ?? 1.05; f.sat.value = g.sat ?? 1.05; f.split.value = g.split ?? 0; f.grain.value = g.grain ?? 0.02; f.fade.value = g.fade || 0;
+    f.shadowTint.value.set(g.shadowTint ?? 0x808080); f.highTint.value.set(g.highTint ?? 0x808080);
+    f.lift.value.fromArray(g.lift || [0, 0, 0]); f.gain.value.fromArray(g.gain || [1, 1, 1]); f.aa.value = q > 0 ? 1 : 0;
+    this.dream.uniforms.expo.value = look.exposure || 1;
+    const tint = new THREE.Color(look.bloomTint || 0xffffff);
+    this.bloom.bloomTintColors.forEach((v, i) => v.set(1, 1, 1).lerp(new THREE.Vector3(tint.r, tint.g, tint.b), 0.4 + i * 0.15));
+    // haze + light shafts (medium and high only)
+    const a = this.atmos.u, hz = look.haze, ry = look.rays, sc = L.scene;
+    this.atmos.enabled = q > 0 && !this._autoLow && !!(hz || ry);
+    a.hazeDen.value = hz ? hz.den : 0;
+    if (hz) { a.hazeFall.value = hz.fall; a.hazeBase.value = hz.base || 0; a.scatter.value = hz.scatter ?? 0.6; a.skyHaze.value = hz.sky ?? 0.2; a.hazeCol.value.copy(hz.color !== undefined ? new THREE.Color(hz.color) : sc.fog ? sc.fog.color : new THREE.Color(0x9aa4b4)); }
+    a.rayStr.value = ry ? ry.str : 0; this.atmos.setRays(ry ? (q === 2 ? 32 : 16) : 0);
+    if (ry) { a.rayLen.value = ry.len ?? 0.8; a.rayDecay.value = ry.decay ?? 0.97; a.rayBright.value = ry.bright || 0; a.rayThr.value = ry.thr ?? 0.8; }
+    // main light, for haze glow and light shafts
+    this._key = null; sc.traverse(o => { if (o.isDirectionalLight && (!this._key || o.castShadow)) this._key = o; });
+    // sky light: levels that have a sky but no environment of their own get one made from the sky
+    const sky = sc.children.find(o => o.userData && o.userData.u && o.userData.u.top && o.userData.u.horizon);
+    if (sky && (!sc.environment || sc.userData.skyEnv)) {
+      const rt = skyEnvironment(this.renderer, sc, sky, sc.userData.skyEnvRT);
+      sc.userData.skyEnvRT = rt; sc.environment = rt.texture; sc.userData.skyEnv = true;
+    }
+    if (sc.userData.skyEnv) {
+      // three r160 has no scene-wide environment strength, so set it on every lit material
+      const ei = look.env ?? 0.5; sc.userData.envI = ei;
+      sc.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach(m => { if (m.isMeshStandardMaterial) { if (m.userData.env0 === undefined) m.userData.env0 = m.envMapIntensity; m.envMapIntensity = m.userData.env0 * ei; } }); });
+      // the sky light replaces part of the old flat fill light, so shadows keep their depth
+      sc.traverse(o => { if (o.isHemisphereLight) { if (o.userData.i0 === undefined || Math.abs(o.intensity - o.userData.iSet) > 1e-4) o.userData.i0 = o.intensity; o.intensity = o.userData.iSet = o.userData.i0 * (look.hemi ?? 0.55); } });
+    }
   }
   anim(d, fn) { return new Promise(res => this.anims.push({ d, fn, t: 0, res })); }
   setFx(o, instant = false) { Object.assign(this.fxT, o); if (instant) Object.assign(this.fx, o); }
@@ -195,6 +238,7 @@ class Game {
     let dt = Math.min(rawDt, window.__test ? 0.12 : 0.05);
     this.fps = this.fps ? this.fps * 0.95 + 0.05 / Math.max(dt, 1e-3) : 30;
     if (this.paused) { this.input.endFrame(); return; }
+    if (this.input.showTouch) this.input.showTouch(!!this.level && !this.journalOpen);
     if (!this.level) { this.ui.update(dt, this.input); this.input.endFrame(); return; }
     this.step(dt);
   }
@@ -206,7 +250,7 @@ class Game {
       if (!this.input.locked && this.input.wantLock) { /* waiting for click to lock */ }
       P.update(dt, this.input, L);
       this.updateInteract();
-      if (!this.input.locked && !window.__test) this.ui.prompt('Click to look around (or drag to look)', false, 'Click');
+      if (!this.input.locked && !this.input.touch && !window.__test) this.ui.prompt('Click to look around (or drag to look)', false, 'Click');
     } else { this.ui.prompt(''); this.target = null; }
     this.ui.cross(active);
     for (let i = this.anims.length - 1; i >= 0; i--) { const a = this.anims[i]; a.t += dt; const k = Math.min(1, a.t / a.d); a.fn(k, dt); if (k >= 1) { this.anims.splice(i, 1); a.res(); } }
@@ -241,6 +285,15 @@ class Game {
   render(dt) {
     for (const k in this.fx) this.fx[k] = damp(this.fx[k], this.fxT[k], 3, dt);
     const u = this.dream.uniforms;
+    if (this.atmos.enabled && this.level) {
+      const a = this.atmos.u, L = this.level;
+      if (L.sunDir) a.sunDir.value.copy(L.sunDir).normalize();
+      else if (this._key) a.sunDir.value.copy(this._key.position).sub(this._key.target.position).normalize();
+      if (this._key) a.sunCol.value.copy(this._key.color).multiplyScalar(Math.min(2, 0.4 + this._key.intensity * 0.3));
+      if (L.raySource) a.sunDir.value.copy(L.raySource).sub(this.camera.position).normalize();
+      a.time.value = this.t;
+    }
+    this.finish.u.time.value = this.t % 100;
     u.res.value.set(innerWidth, innerHeight); u.crayon.value = this.fx.crayon || 0; u.time.value = this.t; u.desat.value = this.fx.desat; u.vig.value = this.fx.vig; u.warp.value = this.fx.warp; u.tintAmt.value = this.fx.tintAmt; u.dark.value = this.fx.dark; u.aberr.value = this.fx.aberr;
     if (this.level && this.level.render) this.level.render(this);
     else this.composer.render(dt);

@@ -7,7 +7,7 @@ import { dreamKit } from './dreamkit.js';
 export function createCathedral(game) {
   const scene = new THREE.Scene();
   const R = rng(33);
-  const level = { scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.7, radius: 0.7, threshold: 0.72 }, fov: 72 };
+  const level = { lookId: 'cathedral', scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.7, radius: 0.7, threshold: 0.72 }, fov: 72 };
   const K = dreamKit(game, level);
   K.drain = 0.55;
 

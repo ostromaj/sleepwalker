@@ -7,7 +7,7 @@ import { dreamKit } from './dreamkit.js';
 export function createWrenDream(game) {
   const scene = new THREE.Scene();
   const R = rng(81);
-  const level = { scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.3, radius: 0.5, threshold: 0.95 }, fov: 72 };
+  const level = { lookId: 'wren', scene, colliders: [], interactables: [], playerActive: false, bloom: { strength: 0.3, radius: 0.5, threshold: 0.95 }, fov: 72 };
   const K = dreamKit(game, level);
   K.drain = 0;
   level.drainOn = false;
