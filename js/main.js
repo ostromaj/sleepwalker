@@ -14,6 +14,7 @@ import { UI } from './ui.js';
 import { Player } from './player.js';
 import { damp, clamp } from './util.js';
 import { Story } from './story.js';
+import { CheapShading, DetailCull, setDetail, guessTier } from './perf.js';
 
 const DreamShader = {
   uniforms: { tDiffuse: { value: null }, expo: { value: 1 }, time: { value: 0 }, desat: { value: 0 }, vig: { value: 0.35 }, warp: { value: 0 }, grain: { value: 0.012 }, tint: { value: new THREE.Color(1, 1, 1) }, tintAmt: { value: 0 }, dark: { value: 0 }, aberr: { value: 0 }, crayon: { value: 0 }, res: { value: new THREE.Vector2(1280, 720) } },
@@ -76,6 +77,7 @@ class Game {
     this.dream = new ShaderPass(DreamShader);
     this.finish = new FinishPass();
     this.composer.addPass(this.renderPass); this.composer.addPass(this.atmos); this.composer.addPass(this.bloom); this.composer.addPass(this.dream); this.composer.addPass(new OutputPass()); this.composer.addPass(this.finish);
+    this.cheap = new CheapShading(); this.cull = new DetailCull();
     this.fx = { desat: 0, vig: 0.22, warp: 0, tintAmt: 0, dark: 0, aberr: 0, crayon: 0 }; this.fxT = { ...this.fx };
     this.input = new Input(canvas);
     this.audio = new Audio();
@@ -93,36 +95,50 @@ class Game {
     this.setupMenus();
     this.story = new Story(this);
     this.clock = new THREE.Clock();
-    requestAnimationFrame(() => this.loop());
+    requestAnimationFrame(t => this.loop(t));
   }
   // resolution = quality setting x automatic scaling (drops when frames are slow) x the level's own scale
   applyPR() {
-    const pr = Math.max(0.4, (this.basePR || 1) * (this.dynScale || 1) * ((this.level && this.level.resScale) || 1));
+    const pr = Math.max(0.35, (this.basePR || 1) * (this.resPick ? 1 : (this.dynScale || 1)) * ((this.level && this.level.resScale) || 1));
     if (Math.abs(pr - (this._pr || 0)) < 0.01) return;
     this._pr = pr; this.renderer.setPixelRatio(pr); this.composer.setPixelRatio && this.composer.setPixelRatio(pr); this.resize();
   }
+  // keeps things smooth: first lowers the resolution, then glow, shadows and haze, then the costly light maths
   autoScale(rawDt) {
-    if (window.__test) return;
+    if (window.__test || this.autoAdj === false) return;
     this._ft = (this._ft || 0) + rawDt; this._fn = (this._fn || 0) + 1;
     if (this._ft < 1.5) return;
     const fps = this._fn / this._ft; this._ft = 0; this._fn = 0;
-    if (document.hidden || this.paused) return;
+    if (document.hidden || this.paused || !this.level) return;
+    const goal = this.fpsCap || 60, floor = this.potato ? 0.45 : 0.55;
     const old = this.dynScale || 1;
-    if (fps < 42 && old > 0.55) this.dynScale = Math.max(0.55, old - (fps < 28 ? 0.15 : 0.08));
-    else if (fps > 57 && old < 1) this.dynScale = Math.min(1, old + 0.05);
-    if (this.dynScale !== old) this.applyPR();
-    // still struggling at the lowest resolution: switch bloom and shadows off
-    if (fps < 30 && this.dynScale <= 0.55 && this.quality > 0 && !this._autoLow) { this._autoLow = true; this.bloom.enabled = false; this.renderer.shadowMap.enabled = false; this.atmos.enabled = false; this.level && this.level.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); this.ui.toast && this.ui.toast('Lowered graphics to keep things smooth'); }
+    if (!this.resPick) {
+      if (fps < goal * 0.7 && old > floor) this.dynScale = Math.max(floor, old - (fps < goal * 0.47 ? 0.15 : 0.08));
+      else if (fps > goal * 0.95 && old < 1) this.dynScale = Math.min(1, old + 0.05);
+      if (this.dynScale !== old) this.applyPR();
+    }
+    const atFloor = this.resPick || this.dynScale <= floor;
+    // still struggling at the lowest resolution: switch bloom, shadows and haze off
+    if (fps < goal * 0.5 && atFloor && this.quality > 0 && !this._autoLow) { this._autoLow = true; this.bloom.enabled = false; this.renderer.shadowMap.enabled = false; this.atmos.enabled = false; this.level.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); this.ui.toast && this.ui.toast('Lowered graphics to keep things smooth'); return; }
+    // and still: simpler light on every surface
+    if (fps < goal * 0.42 && atFloor && (this.quality === 0 || this._autoLow) && !this.cheapOn()) { this._autoCheap = true; this.cheap.set(true, this.level.scene); this.ui.toast && this.ui.toast('Simplified lighting to keep things smooth'); }
   }
+  cheapOn() { return !!(this.potato || this._autoCheap); }
   resize() {
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight); this.composer.setSize(innerWidth, innerHeight);
   }
-  // 0 = low, 1 = medium, 2 = high. Low drops resolution, shadows, bloom and most grass.
+  // -1 = lowest, 0 = low, 1 = medium, 2 = high.
+  // Low drops resolution, shadows, bloom, haze, most grass and some detail on people and trees.
+  // Lowest also halves the resolution, thins the grass further and uses simpler light maths on every surface.
   setQuality(q) {
     q = typeof q === 'boolean' ? (q ? 0 : 1) : q;
+    this.tier = q; this.potato = q < 0; q = Math.max(0, q);
     this.quality = q; this.lowq = q === 0;
-    this.basePR = q === 0 ? 0.7 : q === 1 ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 2);
+    setDetail(q === 0 ? 0 : 1);
+    this._autoLow = false; this._autoCheap = false; this.dynScale = 1;
+    this.cheap.set(this.cheapOn(), this.level && this.level.scene); this.cull.set(this.potato, this.level && this.level.scene);
+    this.basePR = this.resPick ? this.resPick : this.potato ? 0.5 : q === 0 ? 0.7 : q === 1 ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 2);
     this.dynScale = this.dynScale || 1;
     this.applyPR();
     this.renderer.shadowMap.enabled = q > 0;
@@ -136,11 +152,11 @@ class Game {
   applyQuality(sc) {
     const q = this.quality ?? 1;
     sc && sc.traverse(o => {
-      if (o.userData.qualityScaled) o.count = Math.floor(o.userData.full * (q === 0 ? 0.25 : q === 1 ? 0.7 : 1));
+      if (o.userData.qualityScaled) o.count = Math.floor(o.userData.full * (this.potato ? 0.1 : q === 0 ? 0.25 : q === 1 ? 0.7 : 1));
       if (o.isDirectionalLight && o.castShadow) { const sz = q === 2 ? 4096 : 2048; if (o.shadow.mapSize.x !== sz) { o.shadow.mapSize.set(sz, sz); if (o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; } } }
     });
   }
-  saveSettings() { try { localStorage.setItem('sleepwalker.settings', JSON.stringify({ q: this.quality, sens: this.input.sens, inv: this.input.invertY, vol: this.vol ?? 0.8, fov: this.fovAdd || 0, bob: this.player ? this.player.bobOn : true })); } catch (e) {} }
+  saveSettings() { try { localStorage.setItem('sleepwalker.settings', JSON.stringify({ q: this.tier ?? this.quality, res: this.resPick || 0, cap: this.fpsCap || 0, auto: this.autoAdj !== false, showFps: !!this.showFps, sens: this.input.sens, inv: this.input.invertY, vol: this.vol ?? 0.8, fov: this.fovAdd || 0, bob: this.player ? this.player.bobOn : true })); } catch (e) {} }
   setupMenus() {
     const $ = s => document.querySelector(s);
     const btns = $('#btns');
@@ -154,8 +170,14 @@ class Game {
     $('#loading').textContent = '';
     // settings: remembered between visits; first visit guesses from the device
     let st = null; try { st = JSON.parse(localStorage.getItem('sleepwalker.settings') || 'null'); } catch (e) {}
-    const weak = (navigator.hardwareConcurrency || 4) <= 4 || /CrOS|Android|iPhone|iPad/.test(navigator.userAgent);
-    st = Object.assign({ q: weak ? 0 : 1, sens: 1, inv: false, vol: 0.8, fov: 0, bob: true }, st || {});
+    st = Object.assign({ q: guessTier(this.renderer), res: 0, cap: 0, auto: true, showFps: false, sens: 1, inv: false, vol: 0.8, fov: 0, bob: true }, st || {});
+    this.resPick = +st.res || 0; this.fpsCap = +st.cap || 0; this.autoAdj = st.auto !== false;
+    $('#resq').value = this.resPick; $('#capq').value = this.fpsCap; $('#autoq').checked = this.autoAdj; $('#fpsc').checked = this.showFps = !!st.showFps;
+    $('#resq').onchange = e => { this.resPick = +e.target.value; this.setQuality(this.tier); };
+    $('#capq').onchange = e => { this.fpsCap = +e.target.value; this._ft = 0; this._fn = 0; this.saveSettings(); };
+    $('#autoq').onchange = e => { this.autoAdj = e.target.checked; this.setQuality(this.tier); };
+    $('#fpsc').onchange = e => { this.showFps = e.target.checked; $('#fpsv').hidden = !this.showFps; this.saveSettings(); };
+    $('#fpsv').hidden = !this.showFps;
     this.input.sens = st.sens; this.input.invertY = st.inv; this.vol = st.vol; this.audio.vol = st.vol; this.fovAdd = st.fov; if (this.player) this.player.bobOn = st.bob;
     $('#qual').value = st.q; $('#sens').value = st.sens; $('#invy').checked = st.inv; $('#vol').value = st.vol; $('#fovr').value = st.fov; $('#bobc').checked = st.bob;
     this.setQuality(st.q);
@@ -193,6 +215,7 @@ class Game {
     this.camera.fov = (level.fov || 72) + (this.fovAdd || 0); this.camera.far = level.far || 2000; this.camera.updateProjectionMatrix();
     this.applyQuality(level.scene); this.applyPR();
     this.applyLook();
+    this.cheap.set(this.cheapOn(), level.scene); this.cull.set(this.potato, level.scene);
     try { this.renderer.compile(level.scene, this.camera); } catch (e) {}
   }
   // the look of the current scene: colour grade, haze, light shafts, glow and sky light
@@ -232,9 +255,13 @@ class Game {
   }
   anim(d, fn) { return new Promise(res => this.anims.push({ d, fn, t: 0, res })); }
   setFx(o, instant = false) { Object.assign(this.fxT, o); if (instant) Object.assign(this.fx, o); }
-  loop() {
-    requestAnimationFrame(() => this.loop());
+  loop(now = performance.now()) {
+    requestAnimationFrame(t => this.loop(t));
+    // frame-rate limit: skip screen refreshes until it's time for the next frame
+    if (this.fpsCap && !window.__test) { if (now - (this._lastF || 0) < 1000 / this.fpsCap - 3) return; this._lastF = now; }
     const rawDt = this.clock.getDelta(); this.autoScale(rawDt);
+    if (this.showFps) { this._mt = (this._mt || 0) + rawDt; this._mn = (this._mn || 0) + 1; if (this._mt > 0.5) { const el = document.getElementById('fpsv'); if (el) el.textContent = Math.round(this._mn / this._mt) + ' fps \u00b7 ' + Math.round(this._pr * 100) + '%' + (this.cheapOn() ? ' \u00b7 simple light' : ''); this._mt = 0; this._mn = 0; } }
+    this.cheap.update(rawDt); if (this.level) this.cull.update(rawDt, this.camera, this.level);
     let dt = Math.min(rawDt, window.__test ? 0.12 : 0.05);
     this.fps = this.fps ? this.fps * 0.95 + 0.05 / Math.max(dt, 1e-3) : 30;
     if (this.paused) { this.input.endFrame(); return; }

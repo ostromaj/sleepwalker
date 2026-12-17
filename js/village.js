@@ -190,7 +190,7 @@ export function createVillage(game) {
     }
     im.count = n; im.frustumCulled = false; scene.add(im); level_grass = im; im.userData.full = n; im.userData.qualityScaled = true;
     // flowers
-    const fg = new THREE.SphereGeometry(0.06, 8, 6); const fm = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+    const fg = new THREE.SphereGeometry(0.06, 7, 5); const fm = new THREE.MeshStandardMaterial({ roughness: 0.6 });
     const FN = 1400; const fl = new THREE.InstancedMesh(fg, fm, FN); let fn = 0;
     const fcols = [0xffffff, 0xffd84a, 0xe85d9a, 0x9b8cff, 0xff8a5c];
     for (let i = 0; i < FN * 4 && fn < FN; i++) {
@@ -199,7 +199,7 @@ export function createVillage(game) {
       if (fbm(x * 0.08, z * 0.08, 2) < 0.1) continue;
       m4.compose(pp.set(x, heightAt(x, z) + 0.3 + R() * 0.15, z), q.identity(), sc.setScalar(0.7 + R() * 0.6)); fl.setMatrixAt(fn, m4); fl.setColorAt(fn, col.set(fcols[Math.floor(R() * 5)])); fn++;
     }
-    fl.count = fn; fl.frustumCulled = false; scene.add(fl);
+    fl.count = fn; fl.frustumCulled = false; scene.add(fl); fl.userData.full = fn; fl.userData.qualityScaled = true;
     // bushes along houses
     PADS.forEach((p, i) => { for (let k = 0; k < 4; k++) { const a = R() * 6.28, rr = p.r + 1.2; const x = p.x + Math.cos(a) * rr, z = p.z + Math.sin(a) * rr; if (pathD(x, z) < 2 || lakeD(x, z) < 1.1) continue; const b = mesh(G.sph(0.5 + R() * 0.4, 1), mat(0x4f7a3a, { detail: 'leaf', dscale: 3 }), x, heightAt(x, z) + 0.25, z); b.scale.y = 0.7; statics.add(b); } });
   }

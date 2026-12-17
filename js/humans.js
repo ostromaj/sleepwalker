@@ -1,6 +1,7 @@
 // Natural-looking villagers: sculpted SDF body + head, skinned to a skeleton so they can walk, sit and gesture.
 import * as THREE from 'three';
 import { P, meshFromParts, noise3 } from './sculpt.js';
+import { detail } from './perf.js';
 import { addDetail } from './util.js';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 
@@ -392,6 +393,9 @@ const material = () => {
         float k = floor(vKind + 0.5);
         float far = smoothstep(4.0, 18.0, length(vViewPosition));
         float pat = 0.0, rough = 0.82, rim = 0.0;
+        #ifdef SW_CHEAP
+        rim = k < 0.5 ? 0.16 : (k < 1.5 || k > 3.5) ? 0.3 : 0.1; rough = k < 0.5 ? 0.55 : 0.85;
+        #else
         if (k < 0.5) { // skin
           pat = (vn(vRest * 22.0) - 0.5) * 0.05;
           diffuseColor.rgb *= 1.0 + pat; pat *= 0.3; rough = 0.55; rim = 0.16;
@@ -407,12 +411,15 @@ const material = () => {
         } else { // leather
           pat = (vn(vRest * 30.0) - 0.5) * 0.1;
           diffuseColor.rgb *= 1.0 + pat; rough = 0.4 + pat; pat *= 0.2;
-        }`)
+        }
+        #endif`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = rough;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #ifndef SW_CHEAP
         { vec2 dH = vec2(dFdx(pat), dFdy(pat)) * (1.0 - far);
           vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1) * faceDirection;
-          vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2); normal = normalize(abs(det) * normal - grad); }`)
+          vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2); normal = normalize(abs(det) * normal - grad); }
+        #endif`)
       .replace('#include <opaque_fragment>', `{ float nv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
           vec3 lit = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
           outgoingLight += lit * pow(1.0 - nv, 3.0) * rim * (k < 0.5 ? vec3(1.0, 0.55, 0.45) : vec3(1.0)); }
@@ -429,13 +436,14 @@ function setKind(mesh, parts) {
   mesh.geo.setAttribute('kind', new THREE.BufferAttribute(kd, 1));
 }
 function buildGeo(o) {
-  const key = JSON.stringify(o);
+  const lite = detail.level < 1; // lighter people on Low and Lowest: about half the triangles, and quicker to build
+  const key = JSON.stringify(o) + (lite ? '|lite' : '');
   if (cache.has(key)) return cache.get(key);
   const J = joints(o), bt = boneTable(J);
   const cols = colorsFor(o);
   // body
   const bp = bodyParts(o, J);
-  const body = meshFromParts(bp, [[-0.4, 0, -0.22], [0.4, 1.66, 0.26]], 0.0145, cols);
+  const body = meshFromParts(bp, [[-0.4, 0, -0.22], [0.4, 1.66, 0.26]], lite ? 0.02 : 0.0145, cols);
   // skin weights
   const names = bt.map(b => b[0]);
   const segs = bt.map(b => [new THREE.Vector3(...b[2]), new THREE.Vector3(...b[3])]);
@@ -456,7 +464,7 @@ function buildGeo(o) {
   body.geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   // head (rigid on head bone, local coords)
   const hp = headParts(o);
-  const head = meshFromParts(hp, [[-0.13, -0.2, -0.15], [0.13, 0.215, 0.16]], 0.0052, cols);
+  const head = meshFromParts(hp, [[-0.13, -0.2, -0.15], [0.13, 0.215, 0.16]], lite ? 0.0075 : 0.0052, cols);
   setKind(head, hp);
   const res = { body: body.geo, head: head.geo, bt, decal: faceDecal(o, head.geo), faceTex: paintFace(o) };
   cache.set(key, res);

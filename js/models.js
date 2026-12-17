@@ -1,5 +1,6 @@
 // Procedural low-poly models: people, buildings, props, the Thief.
 import * as THREE from 'three';
+import { detail } from './perf.js';
 import { mat, glow, mesh, rng, shadowAll, addDetail } from './util.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeHuman, makeSculptHead } from './humans.js';
@@ -363,7 +364,7 @@ function colorize(geo, fn) {
 }
 const nz = (x, y, z) => Math.sin(x * 1.7 + y * 2.3) * Math.cos(z * 1.9 - x * 0.7) * 0.5 + Math.sin(x * 4.1 + z * 3.7 + y) * 0.25;
 function pineGeo(v) {
-  const key = 'pine' + v; if (treeGeo.has(key)) return treeGeo.get(key);
+  const lite = detail.level < 1, key = 'pine' + v + (lite ? 'l' : ''); if (treeGeo.has(key)) return treeGeo.get(key);
   const r = rng(100 + v), parts = [], h = 1;
   const base = [0x3a6a42, 0x41744a, 0x35603c][v % 3];
   const trunk = new THREE.CylinderGeometry(0.018, 0.04, h * 0.62, 7, 3); trunk.translate(0, h * 0.31, 0);
@@ -372,7 +373,7 @@ function pineGeo(v) {
   const tiers = 8 + (v % 3);
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1), rad = (0.27 - t * 0.21) * (0.9 + r() * 0.2), ht = 0.2 - t * 0.06, y0 = 0.16 + t * 0.72;
-    const cn = new THREE.ConeGeometry(rad, ht, 22, 3, true); cn.translate(0, y0 + ht / 2, 0);
+    const cn = new THREE.ConeGeometry(rad, ht, lite ? 12 : 22, lite ? 2 : 3, true); cn.translate(0, y0 + ht / 2, 0);
     const p = cn.attributes.position, ph = r() * 10, lobes = 7 + Math.floor(r() * 4);
     for (let j = 0; j < p.count; j++) {
       const x = p.getX(j), y = p.getY(j), z = p.getZ(j), a = Math.atan2(z, x);
@@ -389,7 +390,7 @@ function pineGeo(v) {
   const g = mergeGeometries(parts.map(q => q.index ? q.toNonIndexed() : q)); treeGeo.set(key, g); return g;
 }
 function crownGeo(v) {
-  const key = 'crown' + v; if (treeGeo.has(key)) return treeGeo.get(key);
+  const lite = detail.level < 1, key = 'crown' + v + (lite ? 'l' : ''); if (treeGeo.has(key)) return treeGeo.get(key);
   const r = rng(200 + v), parts = [];
   const trunk = new THREE.CylinderGeometry(0.03, 0.055, 0.66, 7, 3); trunk.translate(0, 0.33, 0);
   colorize(trunk, (c, x, y) => c.set(0x5a4030).multiplyScalar(0.8 + 0.2 * Math.sin(y * 40 + x * 30)));
@@ -399,7 +400,7 @@ function crownGeo(v) {
   for (let i = 0; i < n; i++) {
     const a = r() * 6.28, d = i < 3 ? r() * 0.08 : 0.12 + r() * 0.16, cy = 0.7 + (r() - 0.35) * 0.32 + (i < 3 ? 0.08 : 0);
     const rad = 0.1 + r() * 0.09;
-    const b = new THREE.IcosahedronGeometry(rad, 2); const p = b.attributes.position, ph = r() * 10;
+    const b = new THREE.IcosahedronGeometry(rad, lite ? 1 : 2); const p = b.attributes.position, ph = r() * 10;
     for (let j = 0; j < p.count; j++) { const x = p.getX(j), y = p.getY(j), z = p.getZ(j); const k = 1 + 0.22 * nz(x * 22 + ph, y * 22, z * 22) + 0.08 * Math.sin(x * 60 + z * 50 + ph); p.setXYZ(j, x * k, y * k * 0.85, z * k); }
     b.translate(Math.cos(a) * d, cy, Math.sin(a) * d); b.computeVertexNormals(); colorize(b, c => c.set(0x6c9a4a)); parts.push(b);
   }

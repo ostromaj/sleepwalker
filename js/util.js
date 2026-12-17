@@ -117,8 +117,8 @@ export function addDetail(m, kind, scale = 1, amt = 1) {
           vWNrm = normalize(mat3(modelMatrix) * on); }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + DETAIL_GLSL)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n  vec2 dPat = dPattern(vWPos, normalize(vWNrm));\n  float dFade = 1.0 - smoothstep(10.0, 55.0, length(vViewPosition));\n  diffuseColor.rgb *= mix(1.0, dPat.x, dAmt * (0.45 + 0.55 * dFade));')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  { vec2 dH = vec2(dFdx(dPat.y), dFdy(dPat.y)) * 0.22 * dAmt * dFade; normal = dPerturb(-vViewPosition, normal, dH, faceDirection); }');
+      .replace('#include <color_fragment>', '#include <color_fragment>\n#ifndef SW_CHEAP\n  vec2 dPat = dPattern(vWPos, normalize(vWNrm));\n  float dFade = 1.0 - smoothstep(10.0, 55.0, length(vViewPosition));\n  diffuseColor.rgb *= mix(1.0, dPat.x, dAmt * (0.45 + 0.55 * dFade));\n#endif')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifndef SW_CHEAP\n  { vec2 dH = vec2(dFdx(dPat.y), dFdy(dPat.y)) * 0.22 * dAmt * dFade; normal = dPerturb(-vViewPosition, normal, dH, faceDirection); }\n#endif');
   };
   m.customProgramCacheKey = () => 'detail' + k;
   return m;
